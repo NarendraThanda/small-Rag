@@ -11,4 +11,6 @@ def extract_text(pdf_file):
     return text
 
 def split_text(text):
+
+    text = 
     
