@@ -1,8 +1,10 @@
 from pypdf import PdfReader
-from langchain_text_splitter import RecursiveCharacterTextSplitter
-from langcahin_community.embiddings import HuggingFaceEmbeddings
-from langcahin_community.vectorstores import FAISS
-
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_community.vectorstores import FAISS
+from dotenv import load_dotenv
+from groq import Groq
+import os
 def extract_text(pdf_file):
     reader = PdfReader(pdf_file)
     text = ""
@@ -15,45 +17,73 @@ def extract_text(pdf_file):
 def split_text(text):
 
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size = 500
-        chunk_overlap = 500
+        chunk_size = 500,
+        chunk_overlap = 50
     )
 
-    chunks = splitter.splitter_text(text)
+    chunks = splitter.split_text(text)
 
     return chunks
 
-def get_embidings():
-    embiddings = HuggingFaceEmbeddings(
-        model_name = "sentence-transforms/all-miniLM-L6-v2"
+def get_embeddings():
+    embeddings = HuggingFaceEmbeddings(
+        model_name = "sentence-transformers/all-MiniLM-L6-v2"
 
     )
-    return embiddings
+    return embeddings
 
 #Create a vector database
 
-def vector_stores(chunks):
-    embiddings = get_embidings()
+def create_vectorstore(chunks):
+    embeddings = get_embeddings()
     vectorstore = FAISS.from_texts(
         chunks,
-        embiddings
+        embeddings
     )
     return vectorstore
 
 
 #implemente Reterival
 
-def reterival_context(vectorstore, question):
-    docs = vectorstore.simalarity_search(
+def retrieve_context(vectorstore, question):
+    docs = vectorstore.similarity_search(
         question,
         k = 3
     )
     context = "\n\n".join(
-        docs.page_content for doc in docs
+        doc.page_content for doc in docs
     )
     return context
 
 #Connetc LLM
+load_dotenv()
 
+client = Groq(
+    api_key = os.getenv("GROQ_API_KEY")
+
+)
+def generate_answer(context, question):
+    prompt = f"""
+     Answer using only the provided context.
+
+    Context:
+    {context}
+
+    Question:
+    {question}
+
+    If the answer is unavailable,
+    say you don't know.
+    """
+
+    response = client.chat.completions.create(
+        model="llama-3.3-70b-versatile",
+        messages=[
+            {"role": "user", "content": prompt}
+        ],
+        temperature=0
+    )
+
+    return response.choices[0].message.content
 
 
