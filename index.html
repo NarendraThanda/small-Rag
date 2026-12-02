@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DocuMind — PDF RAG Assistant</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-in {
+      animation: fadeSlideUp 0.22s ease-out forwards;
+    }
+    /* Custom warm subtle scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(245, 158, 11, 0.25); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(245, 158, 11, 0.45); }
+  </style>
+</head>
+<body class="min-h-screen bg-stone-950 text-stone-100 antialiased selection:bg-amber-500/30 selection:text-amber-200">
+  <!-- Ambient Warm Background Glow -->
+  <div class="pointer-events-none fixed inset-0 overflow-hidden">
+    <div class="absolute -top-40 left-1/4 h-96 w-96 rounded-full bg-amber-500/15 blur-3xl"></div>
+    <div class="absolute bottom-0 right-1/4 h-96 w-96 rounded-full bg-orange-600/15 blur-3xl"></div>
+    <div class="absolute top-1/2 left-1/2 h-80 w-80 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-500/10 blur-3xl"></div>
+  </div>
+
+  <div class="relative mx-auto flex min-h-screen max-w-7xl flex-col px-4 py-4 sm:px-6 lg:px-8">
+    <!-- Top Header -->
+    <header class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/75 px-5 py-3.5 backdrop-blur-xl">
+      <div class="flex items-center gap-3">
+        <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 via-orange-500 to-rose-500 shadow-lg shadow-orange-500/25">
+          <svg class="h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base font-semibold tracking-tight text-stone-50 sm:text-lg">DocuMind RAG</h1>
+          <p class="text-xs text-stone-400">Fast PDF Question &amp; Answering</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        <div id="status-pill" class="inline-flex items-center gap-2 rounded-full border border-stone-700/80 bg-stone-800/80 px-3 py-1 text-xs font-medium text-stone-300">
+          <span id="status-dot" class="h-2 w-2 rounded-full bg-amber-400"></span>
+          <span id="status-text">No document loaded</span>
+        </div>
+
+        <button
+          id="upload-new-btn"
+          type="button"
+          onclick="uploadNewDocument()"
+          class="hidden inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-1.5 text-xs font-semibold text-amber-200 transition hover:border-amber-400/70 hover:bg-amber-500/25 hover:text-white"
+        >
+          <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          <span>Upload New</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Error Toast -->
+    <div id="error-banner" class="mb-4 hidden items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 backdrop-blur">
+      <div class="flex items-center gap-2.5">
+        <svg class="h-4 w-4 shrink-0 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span id="error-message"></span>
+      </div>
+      <button onclick="hideError()" class="ml-4 text-rose-300 hover:text-white">&times;</button>
+    </div>
+
+    <!-- Main Grid -->
+    <main class="grid flex-1 grid-cols-1 gap-5 lg:grid-cols-12">
+      <!-- Left Sidebar: Upload & Document Info -->
+      <section class="flex flex-col gap-5 lg:col-span-4">
+        <!-- Upload Card -->
+        <div class="rounded-2xl border border-stone-800/80 bg-stone-900/75 p-5 backdrop-blur-xl">
+          <h2 class="mb-1 text-sm font-semibold text-stone-50">1. Upload Document</h2>
+          <p class="mb-4 text-xs text-stone-400">Drop a PDF file to extract, chunk, and index it locally.</p>
+
+          <label id="drop-zone" for="pdf-input" class="group flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-stone-700/80 bg-stone-950/60 px-4 py-7 text-center transition hover:border-amber-500/60 hover:bg-amber-500/5">
+            <div class="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-stone-800/90 text-amber-400 transition group-hover:scale-105 group-hover:bg-amber-500/20">
+              <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+              </svg>
+            </div>
+            <p class="text-sm font-medium text-stone-200">Click to upload or drag &amp; drop</p>
+            <p class="mt-1 text-xs text-stone-500">PDF files only</p>
+            <input id="pdf-input" type="file" accept=".pdf,application/pdf" class="hidden" />
+          </label>
+
+          <!-- Selected File Preview -->
+          <div id="file-preview" class="mt-3 hidden items-center justify-between rounded-xl border border-stone-800 bg-stone-950/70 px-3.5 py-2.5">
+            <div class="min-w-0">
+              <p id="file-name" class="truncate text-xs font-medium text-stone-200"></p>
+              <p id="file-size" class="text-[11px] text-stone-500"></p>
+            </div>
+            <span class="ml-2 rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300">PDF</span>
+          </div>
+
+          <button id="process-btn" disabled class="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-orange-500/20 transition hover:from-amber-400 hover:via-orange-400 hover:to-rose-400 disabled:cursor-not-allowed disabled:opacity-40">
+            <svg id="process-spinner" class="hidden h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+            </svg>
+            <span id="process-btn-text">Process Document</span>
+          </button>
+        </div>
+
+        <!-- Document Stats Card -->
+        <div id="doc-stats-card" class="hidden animate-in rounded-2xl border border-stone-800/80 bg-stone-900/75 p-5 backdrop-blur-xl">
+          <div class="mb-3 flex items-center justify-between">
+            <h2 class="text-sm font-semibold text-stone-50">Document Index</h2>
+            <div class="flex items-center gap-2">
+              <span class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">Ready</span>
+              <button
+                type="button"
+                onclick="uploadNewDocument()"
+                class="rounded-lg border border-stone-700 bg-stone-800/80 px-2.5 py-1 text-[11px] font-medium text-amber-300 transition hover:border-amber-500/50 hover:bg-amber-500/15 hover:text-amber-200"
+              >
+                Upload New
+              </button>
+            </div>
+          </div>
+          <p id="indexed-filename" class="mb-4 truncate text-xs text-stone-400"></p>
+          <div class="grid grid-cols-3 gap-2.5">
+            <div class="rounded-xl border border-stone-800/80 bg-stone-950/60 p-3 text-center">
+              <p id="stat-pages" class="text-lg font-semibold text-amber-300">-</p>
+              <p class="text-[11px] text-stone-400">Pages</p>
+            </div>
+            <div class="rounded-xl border border-stone-800/80 bg-stone-950/60 p-3 text-center">
+              <p id="stat-chunks" class="text-lg font-semibold text-orange-300">-</p>
+              <p class="text-[11px] text-stone-400">Chunks</p>
+            </div>
+            <div class="rounded-xl border border-stone-800/80 bg-stone-950/60 p-3 text-center">
+              <p id="stat-time" class="text-lg font-semibold text-rose-300">-</p>
+              <p class="text-[11px] text-stone-400">Index Time</p>
+            </div>
+          </div>
+
+          <!-- Quick Prompts -->
+          <div class="mt-4 border-t border-stone-800/80 pt-4">
+            <p class="mb-2 text-[11px] font-medium uppercase tracking-wider text-stone-400">Quick Questions</p>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="useSuggestion('Summarize the main points of this document.')" class="rounded-lg border border-stone-800 bg-stone-950/70 px-2.5 py-1.5 text-xs text-stone-300 transition hover:border-amber-500/50 hover:text-amber-200">Summarize</button>
+              <button type="button" onclick="useSuggestion('What are the key takeaways or conclusions?')" class="rounded-lg border border-stone-800 bg-stone-950/70 px-2.5 py-1.5 text-xs text-stone-300 transition hover:border-amber-500/50 hover:text-amber-200">Key takeaways</button>
+              <button type="button" onclick="useSuggestion('List any important dates, metrics, or numbers mentioned.')" class="rounded-lg border border-stone-800 bg-stone-950/70 px-2.5 py-1.5 text-xs text-stone-300 transition hover:border-amber-500/50 hover:text-amber-200">Key metrics</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Main Area: Chat Q&A -->
+      <section class="flex h-[calc(100vh-10.5rem)] min-h-[480px] flex-col rounded-2xl border border-stone-800/80 bg-stone-900/75 backdrop-blur-xl lg:col-span-8">
+        <!-- Chat Header -->
+        <div class="flex items-center justify-between border-b border-stone-800/80 px-5 py-3.5">
+          <div class="flex items-center gap-2">
+            <span class="h-2 w-2 rounded-full bg-amber-400"></span>
+            <h2 class="text-sm font-semibold text-stone-50">2. Ask Questions</h2>
+          </div>
+          <button id="clear-chat-btn" onclick="clearChat()" class="hidden text-xs text-stone-400 transition hover:text-amber-300">Clear chat</button>
+        </div>
+
+        <!-- Messages Container -->
+        <div id="chat-messages" class="flex-1 space-y-4 overflow-y-auto p-5">
+          <!-- Empty State -->
+          <div id="empty-state" class="flex h-full flex-col items-center justify-center text-center">
+            <div class="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-stone-800 bg-stone-950/80 text-amber-400">
+              <svg class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+              </svg>
+            </div>
+            <h3 class="text-base font-medium text-stone-200">Ready when your PDF is</h3>
+            <p class="mt-1.5 max-w-sm text-xs leading-relaxed text-stone-400">
+              Upload and process a PDF on the left, then ask anything about its contents. Answers are grounded in the retrieved document chunks.
+            </p>
+          </div>
+        </div>
+
+        <!-- Input Form -->
+        <form id="ask-form" class="border-t border-stone-800/80 p-4">
+          <div class="flex items-center gap-2.5 rounded-xl border border-stone-800 bg-stone-950/80 p-1.5 focus-within:border-amber-500/60 focus-within:ring-1 focus-within:ring-amber-500/30">
+            <input
+              id="question-input"
+              type="text"
+              disabled
+              placeholder="Upload & process a PDF first to ask a question..."
+              class="flex-1 bg-transparent px-3 py-2 text-sm text-stone-100 placeholder-stone-500 focus:outline-none disabled:cursor-not-allowed"
+            />
+            <button
+              id="ask-btn"
+              type="submit"
+              disabled
+              class="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 px-4 py-2 text-sm font-semibold text-white transition hover:from-amber-400 hover:to-orange-400 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <span>Ask</span>
+              <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+              </svg>
+            </button>
+          </div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    let selectedFile = null;
+    let sessionId = null;
+
+    const pdfInput = document.getElementById('pdf-input');
+    const dropZone = document.getElementById('drop-zone');
+    const filePreview = document.getElementById('file-preview');
+    const fileNameEl = document.getElementById('file-name');
+    const fileSizeEl = document.getElementById('file-size');
+    const processBtn = document.getElementById('process-btn');
+    const processSpinner = document.getElementById('process-spinner');
+    const processBtnText = document.getElementById('process-btn-text');
+    const uploadNewBtn = document.getElementById('upload-new-btn');
+
+    const docStatsCard = document.getElementById('doc-stats-card');
+    const indexedFilename = document.getElementById('indexed-filename');
+    const statPages = document.getElementById('stat-pages');
+    const statChunks = document.getElementById('stat-chunks');
+    const statTime = document.getElementById('stat-time');
+
+    const statusDot = document.getElementById('status-dot');
+    const statusText = document.getElementById('status-text');
+
+    const chatMessages = document.getElementById('chat-messages');
+    const emptyState = document.getElementById('empty-state');
+    const clearChatBtn = document.getElementById('clear-chat-btn');
+    const askForm = document.getElementById('ask-form');
+    const questionInput = document.getElementById('question-input');
+    const askBtn = document.getElementById('ask-btn');
+
+    const errorBanner = document.getElementById('error-banner');
+    const errorMessage = document.getElementById('error-message');
+
+    function showError(msg) {
+      errorMessage.textContent = msg;
+      errorBanner.classList.remove('hidden');
+      errorBanner.classList.add('flex');
+    }
+
+    function hideError() {
+      errorBanner.classList.add('hidden');
+      errorBanner.classList.remove('flex');
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / 1048576).toFixed(2) + ' MB';
+    }
+
+    function handleFileSelect(file) {
+      hideError();
+      if (!file) return;
+      if (!file.name.toLowerCase().endsWith('.pdf')) {
+        showError('Please select a valid .pdf file.');
+        return;
+      }
+      selectedFile = file;
+      fileNameEl.textContent = file.name;
+      fileSizeEl.textContent = formatBytes(file.size);
+      filePreview.classList.remove('hidden');
+      filePreview.classList.add('flex');
+      processBtn.disabled = false;
+    }
+
+    function uploadNewDocument() {
+      hideError();
+      selectedFile = null;
+      sessionId = null;
+      pdfInput.value = '';
+
+      filePreview.classList.add('hidden');
+      filePreview.classList.remove('flex');
+      docStatsCard.classList.add('hidden');
+      uploadNewBtn.classList.add('hidden');
+
+      processBtn.disabled = true;
+      questionInput.value = '';
+      questionInput.disabled = true;
+      askBtn.disabled = true;
+      questionInput.placeholder = 'Upload & process a PDF first to ask a question...';
+
+      statusDot.classList.remove('bg-emerald-400');
+      statusDot.classList.add('bg-amber-400');
+      statusText.textContent = 'No document loaded';
+
+      clearChat();
+      pdfInput.click();
+    }
+
+    pdfInput.addEventListener('change', (e) => handleFileSelect(e.target.files[0]));
+
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-amber-500', 'bg-amber-500/10');
+    });
+
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('border-amber-500', 'bg-amber-500/10');
+    });
+
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-amber-500', 'bg-amber-500/10');
+      if (e.dataTransfer.files.length > 0) {
+        handleFileSelect(e.dataTransfer.files[0]);
+      }
+    });
+
+    processBtn.addEventListener('click', async () => {
+      if (!selectedFile) return;
+      hideError();
+      processBtn.disabled = true;
+      processSpinner.classList.remove('hidden');
+      processBtnText.textContent = 'Processing PDF...';
+
+      try {
+        const formData = new FormData();
+        formData.append('file', selectedFile);
+
+        const res = await fetch('/api/upload', { method: 'POST', body: formData });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Failed to process PDF.');
+
+        sessionId = data.session_id;
+        indexedFilename.textContent = data.filename;
+        statPages.textContent = data.pages;
+        statChunks.textContent = data.chunks;
+        statTime.textContent = (data.elapsed_ms / 1000).toFixed(2) + 's';
+        docStatsCard.classList.remove('hidden');
+        uploadNewBtn.classList.remove('hidden');
+
+        statusDot.classList.remove('bg-amber-400');
+        statusDot.classList.add('bg-emerald-400');
+        statusText.textContent = `${data.filename} (${data.chunks} chunks)`;
+
+        questionInput.disabled = false;
+        askBtn.disabled = false;
+        questionInput.placeholder = 'Ask a question about your PDF...';
+        questionInput.focus();
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        processSpinner.classList.add('hidden');
+        processBtnText.textContent = 'Process Document';
+        processBtn.disabled = false;
+      }
+    });
+
+    function appendUserMessage(text) {
+      emptyState.classList.add('hidden');
+      clearChatBtn.classList.remove('hidden');
+      const div = document.createElement('div');
+      div.className = 'animate-in flex justify-end';
+      div.innerHTML = `
+        <div class="max-w-[82%] rounded-2xl rounded-tr-sm bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 px-4 py-2.5 text-sm font-medium text-white shadow-md shadow-orange-500/15">
+          ${escapeHtml(text)}
+        </div>
+      `;
+      chatMessages.appendChild(div);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    function appendTypingIndicator() {
+      const div = document.createElement('div');
+      div.id = 'typing-indicator';
+      div.className = 'animate-in flex justify-start';
+      div.innerHTML = `
+        <div class="flex items-center gap-1.5 rounded-2xl rounded-tl-sm border border-stone-800 bg-stone-950/80 px-4 py-3 text-xs text-stone-400">
+          <span class="h-1.5 w-1.5 animate-bounce rounded-full bg-amber-400"></span>
+          <span class="h-1.5 w-1.5 animate-bounce rounded-full bg-orange-400" style="animation-delay:0.12s"></span>
+          <span class="h-1.5 w-1.5 animate-bounce rounded-full bg-rose-400" style="animation-delay:0.24s"></span>
+          <span class="ml-1.5">Searching context &amp; generating answer...</span>
+        </div>
+      `;
+      chatMessages.appendChild(div);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+      return div;
+    }
+
+    function appendAssistantMessage(answer, context, elapsedMs) {
+      const div = document.createElement('div');
+      div.className = 'animate-in flex justify-start';
+      const formattedAnswer = escapeHtml(answer).replace(/\n/g, '<br>');
+      const formattedContext = escapeHtml(context);
+      div.innerHTML = `
+        <div class="max-w-[88%] space-y-2.5 rounded-2xl rounded-tl-sm border border-stone-800/90 bg-stone-950/80 px-4 py-3.5 text-sm text-stone-200">
+          <div class="leading-relaxed">${formattedAnswer}</div>
+          <div class="flex items-center justify-between border-t border-stone-800/70 pt-2 text-[11px] text-stone-500">
+            <span>Answered in ${(elapsedMs / 1000).toFixed(2)}s</span>
+            <button type="button" class="copy-btn text-stone-400 transition hover:text-amber-300">Copy</button>
+          </div>
+          <details class="group rounded-xl border border-stone-800/80 bg-stone-900/60 px-3 py-2">
+            <summary class="cursor-pointer select-none text-xs font-medium text-amber-300 hover:text-amber-200">
+              View Retrieved Context
+            </summary>
+            <pre class="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-stone-400">${formattedContext}</pre>
+          </details>
+        </div>
+      `;
+      div.querySelector('.copy-btn').addEventListener('click', (e) => {
+        navigator.clipboard.writeText(answer);
+        e.target.textContent = 'Copied!';
+        setTimeout(() => { e.target.textContent = 'Copy'; }, 1500);
+      });
+      chatMessages.appendChild(div);
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    async function submitQuestion(question) {
+      if (!sessionId || !question.trim()) return;
+      hideError();
+      appendUserMessage(question);
+      questionInput.value = '';
+      questionInput.disabled = true;
+      askBtn.disabled = true;
+      const typing = appendTypingIndicator();
+
+      try {
+        const res = await fetch('/api/ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: sessionId, question }),
+        });
+        const data = await res.json();
+        typing.remove();
+        if (!res.ok) throw new Error(data.detail || 'Failed to generate answer.');
+        appendAssistantMessage(data.answer, data.context, data.elapsed_ms);
+      } catch (err) {
+        typing.remove();
+        showError(err.message);
+      } finally {
+        questionInput.disabled = false;
+        askBtn.disabled = false;
+        questionInput.focus();
+      }
+    }
+
+    askForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      submitQuestion(questionInput.value);
+    });
+
+    function useSuggestion(text) {
+      if (!sessionId) return;
+      submitQuestion(text);
+    }
+
+    function clearChat() {
+      chatMessages.innerHTML = '';
+      chatMessages.appendChild(emptyState);
+      emptyState.classList.remove('hidden');
+      clearChatBtn.classList.add('hidden');
+    }
+  </script>
+</body>
+</html>
